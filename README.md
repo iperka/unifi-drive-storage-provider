@@ -20,6 +20,7 @@ your nodes, and mounts it into pods — with a built-in workaround for UNAS
 - A dedicated **local** UniFi admin account (not SSO/cloud).
 - Kubernetes v1.20+ on **real Linux nodes** (need an NFSv3 client kernel —
   Docker Desktop's kernel is NFSv4-only and won't mount; see [notes](#notes)).
+- Optional: UniFi Drive **4.6.4+** to mount over NFSv4.1 (`nfsVersion: "4.1"`).
 
 ## Install
 
@@ -74,12 +75,32 @@ Set under `parameters:` in `deploy/storageclass.yaml`.
 | `server`                | ✅       | —                 | UNAS host the node mounts from. |
 | `allowedCIDRs`          | ✅       | —                 | Comma-separated NFS client IPs (your node IPs). "Allow all" is `0.0.0.0,0.0.0.1`. |
 | `exportBasePath`        |          | `/var/nfs/shared` | Export base; node mounts `<server>:<base>/<DriveName>`. |
-| `mountOptions`          |          | —                 | Extra NFS options after defaults `nfsvers=3,nolock,noatime`. Keep v3. |
+| `nfsVersion`            |          | `3`               | NFS protocol: `3` or `4.1` (UniFi Drive 4.6.4+). See [NFS version](#nfs-version). |
+| `mountOptions`          |          | —                 | Extra NFS options after the version's defaults (v3: `nfsvers=3,nolock,noatime`; v4.1: `nfsvers=4.1,noatime`). Set the version with `nfsVersion`, not `nfsvers=`. |
 | `mountPermissions`      |          | `0777`            | Octal mode applied to the volume root after mount. |
 | `uid` / `gid`           |          | —                 | `chown` the volume root after mount. |
 | `forceUid` / `forceGid` |          | —                 | `bindfs` remap so the volume *appears* owned by this uid/gid. See [permissions](#permissions). |
 | `nconnect`              |          | unset             | Parallel TCP connections to the UNAS (kernel ≥ 5.3). See [performance](#performance). |
 | `readCache`            |          | `false`           | Read-side caching on the `bindfs` layer. Single-writer only. |
+
+## NFS version
+
+NFSv3 is the default and the only version verified against a real UNAS. UniFi
+Drive 4.6.4 adds NFSv4.1; opt in per StorageClass:
+
+```yaml
+parameters:
+  nfsVersion: "4.1"
+```
+
+- v4.1 mounts with `nfsvers=4.1,noatime`. `nolock` is dropped because v4.1
+  locks in-protocol; it needs only TCP 2049 (no rpcbind/mountd/statd).
+- The version is stored per volume. Volumes provisioned earlier keep NFSv3;
+  changing a StorageClass affects only new PVCs.
+- Not yet verified on an appliance: the v4.1 export path (`exportBasePath`
+  defaults to the v3 path `/var/nfs/shared`), `root_squash`/ownership
+  behaviour, and lock semantics. Test with `deploy/example-pvc.yaml` before
+  moving real workloads.
 
 ## Permissions
 
@@ -106,7 +127,7 @@ Trade-off: a userspace FUSE daemon per mount; opt-in.
 
 Defaults are conservative. For throughput-sensitive workloads:
 
-- **`nconnect=<n>`** — parallel TCP connections (kernel ≥ 5.3, NFSv3).
+- **`nconnect=<n>`** — parallel TCP connections (kernel ≥ 5.3; NFSv3 or v4.1).
   ~+26% pgbench write TPS under concurrency. **Caveat:** it's per-`(client,
   server)`, so the first mount fixes the count for *all* shares on that UNAS —
   use the same value everywhere (or none).
@@ -123,6 +144,7 @@ Defaults are conservative. For throughput-sensitive workloads:
 |---|---|
 | `CreateVolume` / `DeleteVolume`, NFS allowlisting | ✅ |
 | NFSv3 mount + `root_squash` workaround | ✅ |
+| NFSv4.1 mount (`nfsVersion: "4.1"`, Drive 4.6.4+) | 🧪 opt-in, unverified |
 | `NodeGetVolumeStats` (quota-aware), `ReadWriteMany` | ✅ |
 | Attach/detach | ➖ not required (`attachRequired: false`) |
 | Volume expansion · snapshots · topology · SMB | ❌ not yet |
@@ -130,8 +152,8 @@ Defaults are conservative. For throughput-sensitive workloads:
 ## Notes
 
 - **Node kernel.** Real Linux nodes have the NFSv3 client; **Docker Desktop's
-  LinuxKit kernel is NFSv4-only**, so the mount fails (`Protocol not supported`)
-  there. The controller (provisioning) still works in kind — only the mount
+  LinuxKit kernel is NFSv4-only**, so the NFSv3 mount fails (`Protocol not
+  supported`) there. An `nfsVersion: "4.1"` volume might mount there; untested. The controller (provisioning) still works in kind — only the mount
   needs a real node. Don't change the node image base from `ubuntu:24.04`
   without re-testing the in-container NFSv3 handshake.
 - **HA.** The controller runs 2 replicas with `csi-provisioner` leader election;
