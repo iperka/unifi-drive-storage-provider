@@ -13,15 +13,33 @@ import (
 )
 
 func TestBuildMountOptions(t *testing.T) {
-	// Defaults only.
-	if got := buildMountOptions("", false); !reflect.DeepEqual(got, []string{"nfsvers=3", "nolock", "noatime"}) {
-		t.Errorf("defaults = %v", got)
+	cases := []struct {
+		name, version, extra string
+		readOnly             bool
+		want                 []string
+	}{
+		// No version recorded (every pre-existing volume) means NFSv3.
+		{"v3 by default", "", "", false, []string{"nfsvers=3", "nolock", "noatime"}},
+		{"v3 explicit", "3", "", false, []string{"nfsvers=3", "nolock", "noatime"}},
+		// Extra options appended, read-only flag adds "ro".
+		{"v3 extra ro", "", "hard,timeo=600", true, []string{"nfsvers=3", "nolock", "noatime", "hard", "timeo=600", "ro"}},
+		// v4.1 locks in-protocol, so the v3-only nolock is not applied.
+		{"v4.1", "4.1", "hard,nconnect=8", false, []string{"nfsvers=4.1", "noatime", "hard", "nconnect=8"}},
 	}
-	// Extra options appended, read-only flag adds "ro".
-	got := buildMountOptions("hard,timeo=600", true)
-	want := []string{"nfsvers=3", "nolock", "noatime", "hard", "timeo=600", "ro"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+	for _, c := range cases {
+		got, err := buildMountOptions(c.version, c.extra, c.readOnly)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	for _, bad := range []string{"4", "4.0", "4.2", "v3"} {
+		if _, err := buildMountOptions(bad, "", false); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("version %q: expected InvalidArgument, got %v", bad, err)
+		}
 	}
 }
 

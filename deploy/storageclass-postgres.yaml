@@ -30,7 +30,7 @@ parameters:
   forceGid: "26"
   # --- performance tuning ---
   # nconnect opens N parallel TCP connections to the UNAS (kernel >= 5.3,
-  # NFSv3). Benchmarked +~26% pgbench write TPS / -20% commit latency under
+  # NFSv3 or v4.1). Benchmarked +~26% pgbench write TPS / -20% commit latency under
   # concurrency vs a single connection; no benefit for single-stream or cached
   # reads. CAVEAT: nconnect is per-(client,server) — the FIRST mount to a given
   # UNAS fixes the connection count for ALL its shares, so use the SAME value on

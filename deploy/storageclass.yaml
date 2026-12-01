@@ -18,8 +18,13 @@ parameters:
   # rewritten and NFS "secure" exports reject it, so test the mount on real
   # nodes. UniFi's "allow all" convention is the pair 0.0.0.0,0.0.0.1.
   allowedCIDRs: "172.16.0.10"
-  # Extra NFS mount options appended after the defaults (nfsvers=3,nolock).
-  # UNAS exports over NFSv3 only — do not switch to nfsvers=4.
+  # NFS protocol version: "3" (default, verified) or "4.1" (UniFi Drive
+  # 4.6.4+, opt-in, not yet verified on an appliance). Set the version here,
+  # not with nfsvers= in mountOptions. Existing volumes keep the version they
+  # were provisioned with.
+  # nfsVersion: "4.1"
+  # Extra NFS mount options appended after the version's defaults
+  # (v3: nfsvers=3,nolock,noatime; v4.1: nfsvers=4.1,noatime).
   mountOptions: "hard,timeo=600,retrans=2"
   # NFS export base path. Default is the UniFi-documented /var/nfs/shared; the
   # node mounts <server>:/var/nfs/shared/<DriveName>. Override only if your

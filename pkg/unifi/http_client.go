@@ -602,7 +602,9 @@ func (s *nfsAdvancedSettings) addDriveToClient(client string, acl nfsDriveAcl) {
 		if s.Connections[i].Client == client {
 			for j := range s.Connections[i].SharedDrives {
 				if s.Connections[i].SharedDrives[j].ID == acl.ID {
-					s.Connections[i].SharedDrives[j] = acl // refresh
+					// Refresh, keeping any per-drive options the appliance added.
+					acl.extra = s.Connections[i].SharedDrives[j].extra
+					s.Connections[i].SharedDrives[j] = acl
 					return
 				}
 			}

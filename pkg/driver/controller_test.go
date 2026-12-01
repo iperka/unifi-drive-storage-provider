@@ -68,6 +68,40 @@ func TestCreateVolume_InvalidNConnect(t *testing.T) {
 	}
 }
 
+func TestBuildVolumeContext_NFSVersion(t *testing.T) {
+	vc := buildVolumeContext("unas", "/d", 0, map[string]string{paramNFSVersion: "4.1"})
+	if vc[ctxNFSVersion] != "4.1" {
+		t.Errorf("nfsVersion = %q, want 4.1", vc[ctxNFSVersion])
+	}
+	// Unset stays absent, so the node falls back to NFSv3 exactly as before.
+	if _, ok := buildVolumeContext("unas", "/d", 0, map[string]string{})[ctxNFSVersion]; ok {
+		t.Error("nfsVersion should be absent when unset")
+	}
+}
+
+func TestCreateVolume_NFSVersion(t *testing.T) {
+	d := newTestDriver(unifi.NewFakeClient())
+	for _, bad := range []string{"4", "4.2", "v4.1", "nfs4"} {
+		_, err := d.CreateVolume(context.Background(), &csi.CreateVolumeRequest{
+			Name:               "pvc-test",
+			VolumeCapabilities: mountVolumeCaps(),
+			Parameters:         map[string]string{paramServer: "unas", paramNFSVersion: bad},
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("nfsVersion=%q: expected InvalidArgument, got %v", bad, err)
+		}
+	}
+	req := baseCreateReq("pvc-v41")
+	req.Parameters[paramNFSVersion] = "4.1"
+	resp, err := d.CreateVolume(context.Background(), req)
+	if err != nil {
+		t.Fatalf("CreateVolume: %v", err)
+	}
+	if got := resp.GetVolume().GetVolumeContext()[ctxNFSVersion]; got != "4.1" {
+		t.Errorf("volume context nfsVersion = %q, want 4.1", got)
+	}
+}
+
 func newTestDriver(client unifi.UnifiClient) *Driver {
 	return New(Options{Mode: ModeController, Version: "test", Endpoint: "unix:///tmp/x.sock"}, client)
 }

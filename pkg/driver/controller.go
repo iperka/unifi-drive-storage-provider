@@ -45,6 +45,11 @@ func (d *Driver) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest)
 			return nil, status.Errorf(codes.InvalidArgument, "invalid %s %q: must be an integer 1-16", paramNConnect, nc)
 		}
 	}
+	if v := params[paramNFSVersion]; v != "" {
+		if _, ok := mountDefaults[v]; !ok {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid %s %q: must be %q or %q", paramNFSVersion, v, nfsVersion3, nfsVersion41)
+		}
+	}
 
 	shareName := sanitizeShareName(name)
 	capacity := req.GetCapacityRange().GetRequiredBytes()
@@ -211,6 +216,9 @@ func buildVolumeContext(server, exportPath string, capacityBytes int64, params m
 	}
 	if capacityBytes > 0 {
 		vc[ctxCapacityBytes] = strconv.FormatInt(capacityBytes, 10)
+	}
+	if v := params[paramNFSVersion]; v != "" {
+		vc[ctxNFSVersion] = v
 	}
 	// Effective NFS mount options = StorageClass mountOptions plus nconnect (more
 	// TCP connections to the UNAS for concurrent throughput).

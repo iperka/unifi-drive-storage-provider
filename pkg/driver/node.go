@@ -50,7 +50,10 @@ func (d *Driver) NodePublishVolume(_ context.Context, req *csi.NodePublishVolume
 	}
 
 	source := server + ":" + exportPath
-	options := buildMountOptions(vc[ctxMountOptions], req.GetReadonly())
+	options, err := buildMountOptions(vc[ctxNFSVersion], vc[ctxMountOptions], req.GetReadonly())
+	if err != nil {
+		return nil, err
+	}
 
 	// Remember the quota so NodeGetVolumeStats can report usage against the
 	// per-share quota instead of the whole exported pool.
@@ -328,17 +331,22 @@ func reconcilePermissions(target string, vc map[string]string) error {
 	return os.Chown(target, uid, gid)
 }
 
-// buildMountOptions composes the default NFS options with any extra options
-// from the StorageClass and the read-only flag.
-func buildMountOptions(extra string, readOnly bool) []string {
-	opts := append([]string(nil), defaultMountOptions...)
-	for _, o := range splitCSV(extra) {
-		opts = append(opts, o)
+// buildMountOptions composes the default NFS options for version ("" means
+// NFSv3) with any extra options from the StorageClass and the read-only flag.
+func buildMountOptions(version, extra string, readOnly bool) ([]string, error) {
+	if version == "" {
+		version = nfsVersion3
 	}
+	defaults, ok := mountDefaults[version]
+	if !ok {
+		return nil, status.Errorf(codes.InvalidArgument, "unsupported nfsVersion %q: want %q or %q", version, nfsVersion3, nfsVersion41)
+	}
+	opts := append([]string(nil), defaults...)
+	opts = append(opts, splitCSV(extra)...)
 	if readOnly {
 		opts = append(opts, "ro")
 	}
-	return opts
+	return opts, nil
 }
 
 // recordQuota stores the volume's quota (bytes) for later NodeGetVolumeStats
