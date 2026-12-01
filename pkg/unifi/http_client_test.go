@@ -155,6 +155,62 @@ func TestAddDriveToClient(t *testing.T) {
 	}
 }
 
+// The driver rewrites the whole NFS export config, so settings it does not
+// model (added by newer firmware or set in the UniFi UI) must survive the
+// read-modify-write at every level.
+func TestNFSAdvancedSettings_PreservesUnknownFields(t *testing.T) {
+	in := `{
+	  "connections": [{
+	    "client": "10.0.0.1", "async": false, "errorCodes": [], "squash": "root",
+	    "sharedDrives": [{"id": "d1", "name": "n", "status": "active",
+	      "encryptionStatus": "unencrypted", "permission": "ro", "subtree": true}]
+	  }],
+	  "nfsVersions": ["3", "4.1"]
+	}`
+	var s nfsAdvancedSettings
+	if err := json.Unmarshal([]byte(in), &s); err != nil {
+		t.Fatal(err)
+	}
+	// Refresh the existing drive's ACL and add a new client.
+	s.addDriveToClient("10.0.0.1", nfsDriveAcl{ID: "d1", Name: "n", Status: "active", EncryptionStatus: "unencrypted", Permission: "rw"})
+	s.addDriveToClient("10.0.0.2", nfsDriveAcl{ID: "d1", Name: "n", Permission: "rw"})
+
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		NFSVersions []string `json:"nfsVersions"`
+		Connections []struct {
+			Client       string `json:"client"`
+			Squash       string `json:"squash"`
+			SharedDrives []struct {
+				Permission string `json:"permission"`
+				Subtree    *bool  `json:"subtree"`
+			} `json:"sharedDrives"`
+		} `json:"connections"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.NFSVersions) != 2 {
+		t.Errorf("top-level unknown field lost: %s", b)
+	}
+	if len(out.Connections) != 2 {
+		t.Fatalf("want 2 connections, got %s", b)
+	}
+	c := out.Connections[0]
+	if c.Squash != "root" {
+		t.Errorf("connection unknown field lost: %s", b)
+	}
+	if d := c.SharedDrives[0]; d.Permission != "rw" || d.Subtree == nil || !*d.Subtree {
+		t.Errorf("drive ACL: want permission refreshed to rw and subtree kept, got %s", b)
+	}
+	if out.Connections[1].Squash != "" {
+		t.Errorf("new connection should not inherit another's fields: %s", b)
+	}
+}
+
 func TestRemoveDrive(t *testing.T) {
 	s := &nfsAdvancedSettings{Connections: []nfsConnection{
 		{Client: "10.0.0.1", SharedDrives: []nfsDriveAcl{{ID: "a"}, {ID: "b"}}},
